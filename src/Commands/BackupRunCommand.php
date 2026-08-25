@@ -6,6 +6,7 @@ namespace MarekMiklusek\DatabaseBackup\Commands;
 
 use Exception;
 use Throwable;
+use Illuminate\Support\Str;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Event;
@@ -100,7 +101,8 @@ final class BackupRunCommand extends Command
 
     private function writeCredentialsFile(ConfigService $service): string
     {
-        $path = storage_path('app/db-backup-'.bin2hex(random_bytes(8)).'.cnf');
+        $suffix = Str::random(16);
+        $path = storage_path("app/db-backup-{$suffix}.cnf");
 
         File::put($path, '');
         chmod($path, 0600);

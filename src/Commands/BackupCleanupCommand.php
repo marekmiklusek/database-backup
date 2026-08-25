@@ -111,7 +111,7 @@ final class BackupCleanupCommand extends Command
 
             $countDeleted++;
             $this->line(sprintf(
-                '\033[32mDeleting old \033[36m[%s]\033[32m backup: \033[1;97m%s\033[0m (Created: \033[1;33m%s\033[0m, Last Modified: \033[1;33m%s\033[0m)',
+                "\033[32mDeleting old \033[36m[%s]\033[32m backup: \033[1;97m%s\033[0m (Created: \033[1;33m%s\033[0m, Last Modified: \033[1;33m%s\033[0m)",
                 Driver::LOCAL->value,
                 $file->getFilename(),
                 $created->toDateTimeString(),
@@ -123,7 +123,7 @@ final class BackupCleanupCommand extends Command
 
         if ($countDeleted === 0) {
             $this->line('');
-            $this->line('\033[97;44m INFO \033[0m No old \033[36m['.Driver::LOCAL->value.']\033[0m \033[97mbackups found\033[0m');
+            $this->line("\033[97;44m INFO \033[0m No old \033[36m[".Driver::LOCAL->value."]\033[0m \033[97mbackups found\033[0m");
         }
 
         if (count(File::files($localDirectory)) === 0) {
