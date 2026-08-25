@@ -11,47 +11,27 @@ use MarekMiklusek\DatabaseBackup\Services\ConfigService;
 use MarekMiklusek\DatabaseBackup\Notifications\BackupFailedNotification;
 use MarekMiklusek\DatabaseBackup\Notifications\BackupSuccessNotification;
 
-final class SendBackupNotification
+final readonly class SendBackupNotification
 {
-    /**
-     * Create the event listener.
-     */
-    public function __construct(private ConfigService $service)
-    {
-        //
-    }
+    public function __construct(private ConfigService $service) {}
 
-    /**
-     * Handle the event.
-     */
     public function handle(BackupCreated|BackupFailed $event): void
     {
-        $shouldNotify = match (true) {
-            $event instanceof BackupCreated => $this->service->notifications('events.backup_successful'),
-            $event instanceof BackupFailed => $this->service->notifications('events.backup_failed'),
-            default => false
-        };
+        $shouldNotify = $event instanceof BackupCreated
+            ? $this->service->notifications('events.backup_successful')
+            : $this->service->notifications('events.backup_failed');
 
         if (! $shouldNotify) {
             return;
         }
 
-        Notification::route('mail', $this->service->notifications('mail.to'))
+        Notification::route('mail', $this->service->notificationRecipient())
             ->notify($this->createNotification($event));
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Private functions
-    |--------------------------------------------------------------------------
-    */
-
     private function createNotification(BackupCreated|BackupFailed $event): BackupSuccessNotification|BackupFailedNotification
     {
-        $from = [
-            'address' => $this->service->notifications('mail.from.address'),
-            'name' => $this->service->notifications('mail.from.name'),
-        ];
+        $from = $this->service->notificationSender();
 
         return $event instanceof BackupCreated
             ? new BackupSuccessNotification($from['address'], $from['name'])

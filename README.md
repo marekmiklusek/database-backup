@@ -1,5 +1,14 @@
-![image(1)(2)](https://github.com/user-attachments/assets/7263ce86-3d48-4aec-807d-20267fbf5742)
-# Laravel Database Backup 💾📂🌐
+<p align="center">
+  <img src="art/banner.svg" alt="Laravel Database Backup" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/marekmiklusek/database-backup/actions"><img src="https://github.com/marekmiklusek/database-backup/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://packagist.org/packages/marekmiklusek/database-backup"><img src="https://img.shields.io/packagist/v/marekmiklusek/database-backup.svg" alt="Latest Stable Version"></a>
+  <a href="https://packagist.org/packages/marekmiklusek/database-backup"><img src="https://img.shields.io/packagist/dt/marekmiklusek/database-backup.svg" alt="Downloads"></a>
+  <a href="https://github.com/marekmiklusek/database-backup/blob/main/LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
+</p>
+
 A lightweight package for automated MySQL database backups in Laravel applications. This package seamlessly integrates with both local storage and Google Drive, providing a reliable solution for database backup management.
 
 ## Features
@@ -12,11 +21,15 @@ A lightweight package for automated MySQL database backups in Laravel applicatio
 - Automatic cleanup of old backups
 - Customizable backup settings
 - Minimal configuration required
+- Fully tested: 100% code coverage and 100% type coverage
 
 ## System Requirements
 Ensure your system meets the minimum version requirements before installing this package.
-- PHP Version: 8.2
-- Laravel Version: 11
+- PHP 8.4+
+- Laravel 13+
+
+The package depends on individual `illuminate/*` components rather than the full
+framework, so it never dictates which Laravel version your application runs.
 
 ## Installation
 
@@ -30,8 +43,30 @@ composer require marekmiklusek/database-backup
 php artisan vendor:publish --tag=database-backup-config
 ```
 
-## Local Backup Configuration
+## Storage Configuration
 Backups are stored locally by default using the `local` disk.
+
+```php
+// config/database-backup.php
+'storage' => [
+    'disk' => 'local',              // 'local' or your Google Drive disk name
+    'google_disk' => 'google',      // which filesystems disk holds the Drive credentials
+    'use_both_disks' => false,      // keep a local copy and upload to Drive
+    'directory' => 'database-backups',
+    'filename' => [
+        'prefix' => env('DB_DATABASE', 'laravel'),
+        'date_format' => 'Y-m-d_H-i-s',
+    ],
+],
+```
+
+With `use_both_disks` set to `true`, each backup is written locally **and**
+uploaded to Drive. With it `false`, the backup goes to whichever disk `disk`
+names, and a Drive upload removes the local copy afterwards.
+
+Backups are named `{prefix}_{date}.sql`, for example `shop_2026-08-25_14-30-00.sql`.
+Cleanup only ever deletes files matching that pattern, so anything else you keep
+in the directory is left alone.
 
 ## Usage
 
@@ -73,7 +108,7 @@ mysqldump: Got error: 2026: "TLS/SSL error: Certificate verification failure: Th
 Add the SSL settings to your `.env`:
 
 ```env
-# 'mysql' (default) or 'mariadb' — MariaDB rejects `ssl-mode`, so use 'mariadb'
+# 'mysql' (default) or 'mariadb'. MariaDB rejects `ssl-mode`, so use 'mariadb'
 DB_BACKUP_DUMP_CLIENT=mariadb
 
 # Force an encrypted connection
@@ -108,7 +143,18 @@ Add the following configuration to `config/filesystems.php`:
     'folder_id' => env('GOOGLE_FOLDER_ID'),
 ]
 ```
-NOTE: you can customize the disk name (e.g., `google_db_backup` instead of `google`) 
+NOTE: you can customize the disk name (e.g., `google_db_backup` instead of `google`).
+
+If you rename the disk, point the package at it in `config/database-backup.php`:
+
+```php
+'storage' => [
+    'google_disk' => 'google_db_backup',
+],
+```
+
+`google_disk` is what the package reads when uploading to Drive, so `storage.disk`
+can stay `local` while `use_both_disks` is on.
 
 ### Step 2: Environment Variables
 Add these variables to your `.env` file:
@@ -212,7 +258,34 @@ For Desktop Application:
    - The folder ID is the string after `/folders/`
 5. Add this folder ID to your `.env` file as `GOOGLE_FOLDER_ID`
 
-### That's it! 🚀 You're now ready to use this package — have fun and enjoy! 😊🎉
+
+## Email Notifications
+
+The package can email you when a backup or cleanup finishes. All four events are
+off by default:
+
+```php
+// config/database-backup.php
+'notifications' => [
+    'mail' => [
+        'to' => 'ops@example.com',
+        'from' => [
+            'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
+            'name' => env('MAIL_FROM_NAME', 'Example'),
+        ],
+    ],
+
+    'events' => [
+        'backup_successful' => false,
+        'backup_failed' => false,
+        'cleanup_successful' => false,
+        'cleanup_failed' => false,
+    ],
+],
+```
+
+Set the ones you want to `true` and make sure your `MAIL_*` settings are
+configured. Failure notifications include the error message.
 
 ## Events
 

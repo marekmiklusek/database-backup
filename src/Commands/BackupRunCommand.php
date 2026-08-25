@@ -8,8 +8,10 @@ use Exception;
 use Throwable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Artisan;
 use MarekMiklusek\DatabaseBackup\Enums\Driver;
+use MarekMiklusek\DatabaseBackup\Contracts\RunsDumps;
 use MarekMiklusek\DatabaseBackup\Events\BackupFailed;
 use MarekMiklusek\DatabaseBackup\Events\BackupCreated;
 use MarekMiklusek\DatabaseBackup\Services\ConfigService;
@@ -18,23 +20,16 @@ use MarekMiklusek\DatabaseBackup\Services\GoogleService;
 final class BackupRunCommand extends Command
 {
     /**
-     * The name and signature of the console command.
-     *
      * @var string
      */
     protected $signature = 'db-backup:run';
 
     /**
-     * The console command description.
-     *
      * @var string
      */
     protected $description = 'Create a backup of the database (using --defaults-extra-file) and store it on the specified disk.';
 
-    /**
-     * Execute the console command.
-     */
-    public function handle(ConfigService $service): int
+    public function handle(ConfigService $service, RunsDumps $dumps): int
     {
         $this->line('');
         $this->info('Starting database backup...');
@@ -43,39 +38,29 @@ final class BackupRunCommand extends Command
             $driver = $service->getDriver();
             $localDirectory = $service->localDirectory();
 
-            $date = now()->format($service->storage('filename.date_format'));
-            $filename = $service->storage('filename.prefix')."_{$date}.sql";
+            $date = now()->format($service->filenameDateFormat());
+            $filename = $service->filenamePrefix()."_{$date}.sql";
 
             File::ensureDirectoryExists($localDirectory);
             $localBackupPath = "{$localDirectory}/{$filename}";
 
-            $credentialsFile = storage_path('app/tmp_mysql_credentials.cnf');
+            $credentialsFile = $this->writeCredentialsFile($service);
 
-            $credentialsContent = <<<CNF
-                                    [client]
-                                    user={$service->mysqlDB('username')}
-                                    password={$service->mysqlDB('password')}
-                                    host={$service->mysqlDB('host')}
-                                    port={$service->mysqlDB('port')}
-                                    CNF;
+            try {
+                $command = sprintf(
+                    '%s --defaults-extra-file="%s" %s > "%s"',
+                    $service->dumpBinary(),
+                    $credentialsFile,
+                    $service->mysqlDB('database'),
+                    $localBackupPath,
+                );
 
-            $credentialsContent .= $service->mysqlSslOptions();
-
-            File::put($credentialsFile, $credentialsContent);
-
-            $command = sprintf(
-                '%s --defaults-extra-file="%s" %s > "%s"',
-                $service->dumpBinary(),
-                $credentialsFile,
-                $service->mysqlDB('database'),
-                $localBackupPath,
-            );
-
-            $output = [];
-            $resultCode = 0;
-            exec($command, $output, $resultCode);
-
-            File::delete($credentialsFile);
+                $result = $dumps->run($command);
+                $resultCode = $result['code'];
+                $output = $result['output'];
+            } finally {
+                File::delete($credentialsFile);
+            }
 
             if ($resultCode !== 0) {
                 throw new Exception(
@@ -83,26 +68,24 @@ final class BackupRunCommand extends Command
                 );
             }
 
-            if ($service->storage('use_both_disks')) {
+            if ($service->usesBothDisks()) {
                 $this->storeBackupToGoogle($localDirectory, $localBackupPath, true);
             } else {
-                match ($driver) {
-                    Driver::LOCAL->value => $this->line("\033[32mBackup stored on disk:\033[0m \033[36m[".Driver::LOCAL->value."]\033[0m"),
-                    Driver::GOOGLE->value => $this->storeBackupToGoogle($localDirectory, $localBackupPath),
-                    default => throw new Exception("Invalid driver: [{$driver}]"),
-                };
+                $driver === Driver::GOOGLE->value
+                    ? $this->storeBackupToGoogle($localDirectory, $localBackupPath)
+                    : $this->line("\033[32mBackup stored on disk:\033[0m \033[36m[".Driver::LOCAL->value."]\033[0m");
             }
 
-            BackupCreated::dispatch();
+            Event::dispatch(new BackupCreated);
 
             $this->line('');
             $this->line("\033[42m SUCCESS \033[0m Backup complete!");
 
-            $this->backupCleanup($service->cleanup('automatic'));
+            $this->backupCleanup($service->cleanupIsAutomatic());
 
             return Command::SUCCESS;
         } catch (Throwable $throwable) {
-            BackupFailed::dispatch($throwable->getMessage());
+            Event::dispatch(new BackupFailed($throwable->getMessage()));
             $this->line("\033[41;97m ERROR \033[0m ".$throwable->getMessage());
 
             return Command::FAILURE;
@@ -114,6 +97,26 @@ final class BackupRunCommand extends Command
     | Private functions
     |--------------------------------------------------------------------------
     */
+
+    private function writeCredentialsFile(ConfigService $service): string
+    {
+        $path = storage_path('app/db-backup-'.bin2hex(random_bytes(8)).'.cnf');
+
+        File::put($path, '');
+        chmod($path, 0600);
+
+        $contents = <<<CNF
+            [client]
+            user={$service->mysqlDB('username')}
+            password={$service->mysqlDB('password')}
+            host={$service->mysqlDB('host')}
+            port={$service->mysqlDB('port')}
+            CNF;
+
+        File::put($path, $contents.$service->mysqlSslOptions());
+
+        return $path;
+    }
 
     private function storeBackupToGoogle(string $localDirectory, string $localBackupPath, bool $useBothDisks = false): void
     {

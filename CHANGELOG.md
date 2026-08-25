@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to this package are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-08-25
+
+### Security
+
+- The credentials file handed to the dump client is now created with owner-only
+  permissions (`0600`) before the database password is written to it. It used to
+  be written with the default umask, leaving the password readable by any other
+  user on the machine.
+- The credentials file is deleted in a `finally` block, so the password no longer
+  survives on disk when the dump throws.
+- Each run writes to a uniquely named credentials file, so concurrent backups can
+  no longer overwrite each other's credentials.
+
+### Fixed
+
+- Cleanup now dates backups from the filename the package generated, falling back
+  to the modified time. It previously used `ctime`, which changes on `chmod`,
+  `chown` and moves, so retention silently stopped deleting anything once the
+  files were touched by anything else.
+- Cleanup only deletes files matching the package's own `{prefix}_{date}.sql`
+  pattern, instead of everything in the directory.
+- `use_both_disks` now works when `storage.disk` is `local`. It previously looked
+  for the Drive credentials on whichever disk `storage.disk` named, so the upload
+  always failed unless that disk was already the Google one.
+
+### Added
+
+- `storage.google_disk` config key naming the disk that holds the Drive
+  credentials. Defaults to `google`, so existing setups are unaffected.
+- Full test suite: 72 tests with 100% code coverage and 100% type coverage.
+- PHPStan (Larastan) at level `max`, Rector, Laravel Pint and a GitHub Actions
+  matrix over PHP 8.4 / 8.5 and lowest / highest dependencies.
+- `RunsDumps` contract with a `DumpRunner` implementation, so the shell call can
+  be replaced in tests.
+- `LICENSE.md`, `CHANGELOG.md`, `.editorconfig`, `.gitattributes` and Dependabot.
+
+### Changed
+
+- Require PHP 8.4 and Laravel 13.
+- Depend on individual `illuminate/*` components instead of `laravel/framework`,
+  so the package no longer dictates a framework version to the application.
+- Set `minimum-stability` to `stable`.
+- The package config is merged in `register()` rather than `boot()`, so it is
+  available outside the console too.
+- Replaced the `configName` container binding with a class constant.
+
+### Removed
+
+- Unreachable `default` branches in the driver `match` statements. `getDriver()`
+  already rejects unknown drivers before those branches can run.
+- The `Dispatchable`, `InteractsWithSockets` and `SerializesModels` traits on the
+  events, along with their unused `broadcastOn()` methods.

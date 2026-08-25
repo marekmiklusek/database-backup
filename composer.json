@@ -1,7 +1,14 @@
 {
     "name": "marekmiklusek/database-backup",
     "description": "A Laravel package for database backups",
-    "keywords": ["laravel", "database", "backup"],
+    "keywords": [
+        "laravel",
+        "database",
+        "backup",
+        "mysql",
+        "mariadb",
+        "google-drive"
+    ],
     "license": "MIT",
     "authors": [
         {
@@ -9,14 +16,34 @@
             "email": "marek.miklusek@gmail.com"
         }
     ],
-    "minimum-stability": "dev",
     "require": {
-        "php": "^8.2",
-        "laravel/framework": "^11.31|^12.0|^13.0"
+        "php": "^8.4",
+        "illuminate/console": "^13.0",
+        "illuminate/events": "^13.0",
+        "illuminate/filesystem": "^13.0",
+        "illuminate/http": "^13.0",
+        "illuminate/notifications": "^13.0",
+        "illuminate/support": "^13.0",
+        "nesbot/carbon": "^3.10"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.10",
+        "laravel/pint": "^1.30",
+        "orchestra/testbench": "^11.2",
+        "pestphp/pest": "^5.1",
+        "pestphp/pest-plugin-laravel": "^5.0",
+        "pestphp/pest-plugin-phpstan": "^5.2",
+        "pestphp/pest-plugin-type-coverage": "^5.0",
+        "rector/rector": "^2.6.3"
     },
     "autoload": {
         "psr-4": {
-            "MarekMiklusek\\DatabaseBackup\\": "src"
+            "MarekMiklusek\\DatabaseBackup\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
         }
     },
     "extra": {
@@ -25,5 +52,32 @@
                 "MarekMiklusek\\DatabaseBackup\\DatabaseBackupServiceProvider"
             ]
         }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "scripts": {
+        "lint": [
+            "rector",
+            "pint --parallel"
+        ],
+        "test:type-coverage": "pest --type-coverage --min=100",
+        "test:lint": [
+            "pint --parallel --test",
+            "rector --dry-run"
+        ],
+        "test:unit": "pest --parallel --coverage --exactly=100.0",
+        "test:types": "phpstan",
+        "test": [
+            "@test:type-coverage",
+            "@test:unit",
+            "@test:lint",
+            "@test:types"
+        ]
     }
 }

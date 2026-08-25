@@ -4,80 +4,62 @@ declare(strict_types=1);
 
 namespace MarekMiklusek\DatabaseBackup\Services;
 
+use PDO;
 use Exception;
 use MarekMiklusek\DatabaseBackup\Enums\Driver;
+use MarekMiklusek\DatabaseBackup\DatabaseBackupServiceProvider;
 
 final class ConfigService
 {
-    private const MYSQL = 'mysql';
+    private const string MYSQL = 'mysql';
 
-    public function mysqlDB(string $key): string|bool
+    public function mysqlDB(string $key): string|int|bool
     {
         return $this->getConfigValue($key, self::MYSQL);
     }
 
-    public function googleDisk(string $key): string|bool
+    public function googleDisk(string $key): string|int|bool
     {
         return $this->getConfigValue($key, Driver::GOOGLE->value);
     }
 
-    /**
-     * Build extra [client] lines for the mysqldump defaults-extra-file
-     * based on the package's SSL config, falling back to the Laravel
-     * `mysql` connection's own SSL settings.
-     *
-     * IMPORTANT: `ssl-mode` is a MySQL-only option. MariaDB's dump client
-     * (mariadb-dump / mysqldump shim) does not understand it and fails with
-     * "unknown variable 'ssl-mode=...'". For MariaDB use `ssl` +
-     * `ssl-verify-server-cert`. The `database.dump_client` config selects
-     * which dialect of options to emit ('mysql' | 'mariadb').
-     *
-     * Precedence for the CA path and enabling SSL:
-     *  1. package config: database.ssl_ca / database.ssl_mode
-     *  2. mysql connection: ssl_ca / options[PDO::MYSQL_ATTR_SSL_CA]
-     *  3. mysql connection: MYSQL_ATTR_SSL_VERIFY_SERVER_CERT === false
-     *
-     * Returns '' when no SSL settings are present (backwards compatible).
-     */
     public function mysqlSslOptions(): string
     {
-        $configName = app('configName');
-        $connection = config('database.connections.mysql', []);
-        $options = $connection['options'] ?? [];
+        $connection = $this->mysqlConnection();
+        $options = is_array($connection['options'] ?? null) ? $connection['options'] : [];
 
-        $client = strtolower((string) (config("{$configName}.database.dump_client") ?: 'mysql'));
+        $client = mb_strtolower($this->packageString('database.dump_client') ?: 'mysql');
 
-        $sslCa = config("{$configName}.database.ssl_ca")
-            ?: ($connection['ssl_ca']
-                ?? $connection['sslca']
-                ?? ($options[\PDO::MYSQL_ATTR_SSL_CA] ?? null));
+        $sslCa = $this->packageString('database.ssl_ca')
+            ?: $this->stringOrEmpty($connection['ssl_ca'] ?? null)
+            ?: $this->stringOrEmpty($connection['sslca'] ?? null)
+            ?: $this->stringOrEmpty($options[PDO::MYSQL_ATTR_SSL_CA] ?? null);
 
-        $sslMode = strtoupper((string) (config("{$configName}.database.ssl_mode")
-            ?: ($connection['ssl_mode'] ?? $connection['sslmode'] ?? '')));
+        $sslMode = mb_strtoupper(
+            $this->packageString('database.ssl_mode')
+                ?: $this->stringOrEmpty($connection['ssl_mode'] ?? null)
+                ?: $this->stringOrEmpty($connection['sslmode'] ?? null)
+        );
 
-        // Did the app explicitly opt out of certificate verification?
-        $skipVerify = array_key_exists(\PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT, $options)
-            && $options[\PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] === false;
+        $skipVerify = array_key_exists(PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT, $options)
+            && $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] === false;
 
-        // Nothing configured -> emit nothing (backwards compatible).
-        if (empty($sslCa) && $sslMode === '' && ! $skipVerify) {
+        if ($sslCa === '' && $sslMode === '' && ! $skipVerify) {
             return '';
         }
 
-        $verify = ! empty($sslCa) && in_array($sslMode, ['VERIFY_CA', 'VERIFY_IDENTITY'], true);
+        $verify = $sslCa !== '' && in_array($sslMode, ['VERIFY_CA', 'VERIFY_IDENTITY'], true);
 
         $lines = [];
 
         if ($client === 'mariadb') {
-            // MariaDB dialect
             $lines[] = 'ssl';
-            if (! empty($sslCa)) {
+            if ($sslCa !== '') {
                 $lines[] = "ssl-ca={$sslCa}";
             }
             $lines[] = 'ssl-verify-server-cert='.($verify ? '1' : '0');
         } else {
-            // MySQL dialect
-            if (! empty($sslCa)) {
+            if ($sslCa !== '') {
                 $lines[] = "ssl-ca={$sslCa}";
             }
             $lines[] = 'ssl-mode='.($verify ? ($sslMode ?: 'VERIFY_CA') : 'REQUIRED');
@@ -86,28 +68,20 @@ final class ConfigService
         return PHP_EOL.implode(PHP_EOL, $lines).PHP_EOL;
     }
 
-    /**
-     * The dump binary to invoke.
-     *
-     * Explicit config wins; otherwise derived from dump_client
-     * ('mariadb' -> mariadb-dump, else mysqldump). Using mariadb-dump on
-     * MariaDB avoids the "Deprecated program name" warning.
-     */
     public function dumpBinary(): string
     {
-        $configName = app('configName');
+        $binary = $this->packageString('database.dump_binary');
 
-        $binary = config("{$configName}.database.dump_binary");
-        if (! empty($binary)) {
-            return (string) $binary;
+        if ($binary !== '') {
+            return $binary;
         }
 
-        $client = strtolower((string) (config("{$configName}.database.dump_client") ?: 'mysql'));
-
-        return $client === 'mariadb' ? 'mariadb-dump' : 'mysqldump';
+        return mb_strtolower($this->packageString('database.dump_client')) === 'mariadb'
+            ? 'mariadb-dump'
+            : 'mysqldump';
     }
 
-    public function storage(string $key): string|bool
+    public function storage(string $key): string|int|bool
     {
         return $this->getConfigValue($key, 'storage');
     }
@@ -117,29 +91,84 @@ final class ConfigService
         return $this->getConfigValue($key, 'cleanup');
     }
 
-    public function notifications(string $key): string|bool
+    public function notifications(string $key): string|int|bool
     {
         return $this->getConfigValue($key, 'notifications');
     }
 
+    public function daysToKeep(): int
+    {
+        return (int) $this->cleanup('days_to_keep');
+    }
+
+    public function cleanupIsAutomatic(): bool
+    {
+        return (bool) $this->cleanup('automatic');
+    }
+
+    public function filenameDateFormat(): string
+    {
+        return (string) $this->storage('filename.date_format');
+    }
+
+    public function filenamePrefix(): string
+    {
+        return (string) $this->storage('filename.prefix');
+    }
+
+    public function notificationRecipient(): string
+    {
+        return (string) $this->notifications('mail.to');
+    }
+
+    /**
+     * @return array{address: string, name: string}
+     */
+    public function notificationSender(): array
+    {
+        return [
+            'address' => (string) $this->notifications('mail.from.address'),
+            'name' => (string) $this->notifications('mail.from.name'),
+        ];
+    }
+
+    public function usesBothDisks(): bool
+    {
+        return (bool) $this->storage('use_both_disks');
+    }
+
+    public function googleDiskName(): string
+    {
+        $configured = config(DatabaseBackupServiceProvider::CONFIG_NAME.'.storage.google_disk');
+
+        if (is_string($configured) && $configured !== '') {
+            return $configured;
+        }
+
+        $this->storage('disk');
+
+        return Driver::GOOGLE->value;
+    }
+
     public function localDirectory(): string
     {
-        $localRoot = config('filesystems.disks.local.root');
-        $localDirectory = $this->storage('directory');
+        $localRoot = $this->stringOrEmpty(config('filesystems.disks.local.root'));
 
-        return "{$localRoot}/{$localDirectory}";
+        return $localRoot.'/'.$this->storage('directory');
     }
 
     public function getDriver(): string
     {
-        $disk = $this->storage('disk');
+        $disk = (string) $this->storage('disk');
+        $disks = config('filesystems.disks');
 
-        if (! array_key_exists($this->storage('disk'), config('filesystems.disks'))) {
+        if (! is_array($disks) || ! array_key_exists($disk, $disks)) {
             throw new Exception("Disk: [{$disk}] not found in configuration file: filesystems/disks");
         }
 
-        $driver = config("filesystems.disks.{$disk}.driver");
-        if (! in_array($driver, Driver::values())) {
+        $driver = $this->stringOrEmpty(config("filesystems.disks.{$disk}.driver"));
+
+        if (! in_array($driver, Driver::values(), true)) {
             throw new Exception("Disk: [{$disk}] is not supported by this package");
         }
 
@@ -152,28 +181,62 @@ final class ConfigService
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function mysqlConnection(): array
+    {
+        $connection = config('database.connections.mysql', []);
+
+        if (! is_array($connection)) {
+            return [];
+        }
+
+        /** @var array<string, mixed> $connection */
+        return $connection;
+    }
+
+    private function packageString(string $key): string
+    {
+        return $this->stringOrEmpty(config(DatabaseBackupServiceProvider::CONFIG_NAME.'.'.$key));
+    }
+
+    private function stringOrEmpty(mixed $value): string
+    {
+        return is_scalar($value) ? (string) $value : '';
+    }
+
     private function getConfigValue(string $key, string $configKey): string|int|bool
     {
         $config = match ($configKey) {
             self::MYSQL => config('database.connections.mysql'),
-            Driver::GOOGLE->value => config('filesystems.disks.'.$this->storage('disk')),
-            default => config(app('configName').'.'.$configKey)
+            Driver::GOOGLE->value => config('filesystems.disks.'.$this->googleDiskName()),
+            default => config(DatabaseBackupServiceProvider::CONFIG_NAME.'.'.$configKey)
         };
 
-        $configObject = json_decode(json_encode($config));
-        if (is_null($configObject)) {
+        if (! is_array($config)) {
             $this->throwConfigKeyNotFoundException($configKey);
         }
 
-        $value = data_get($configObject, $key);
-        if (is_null($value)) {
+        $value = data_get($config, $key);
+
+        if ($value === null) {
             $this->throwConfigKeyNotFoundException($key);
+        }
+
+        if (! is_string($value) && ! is_int($value) && ! is_bool($value)) {
+            throw new Exception("Config key [{$key}] must be a string, an integer or a boolean");
         }
 
         return $value;
     }
 
-    private function throwConfigKeyNotFoundException(string $configKey): void
+    /**
+     * @phpstan-return never
+     *
+     * @throws Exception
+     */
+    private function throwConfigKeyNotFoundException(string $configKey): never
     {
         throw new Exception("Config key [{$configKey}] not found in the configuration file");
     }

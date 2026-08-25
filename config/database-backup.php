@@ -53,6 +53,9 @@ return [
     |
     | - disk: Choose between 'local' or 'google' storage driver. For Google Drive,
     |         you can use any custom disk name defined in config/filesystems.php
+    | - google_disk: Which filesystems disk holds the Google Drive credentials.
+    |                Only consulted when uploading to Drive, so 'disk' can stay
+    |                'local' while 'use_both_disks' is on.
     | - use_both_disks: If true, saves backups to both local and Google Drive
     | - directory: Custom local directory name where backups will be stored
     | - filename: Customizable naming pattern for backup files
@@ -65,6 +68,8 @@ return [
 
     'storage' => [
         'disk' => 'local',
+
+        'google_disk' => 'google',
 
         'use_both_disks' => false,
 

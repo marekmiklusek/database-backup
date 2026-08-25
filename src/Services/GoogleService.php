@@ -7,7 +7,7 @@ namespace MarekMiklusek\DatabaseBackup\Services;
 use Exception;
 use Illuminate\Support\Facades\Http;
 
-final class GoogleService
+final readonly class GoogleService
 {
     private ConfigService $service;
 
@@ -19,15 +19,17 @@ final class GoogleService
     public function uploadBackup(string $localBackupPath): void
     {
         $accessToken = $this->getAccessToken();
-        $backupData = file_get_contents($localBackupPath);
+        if (! is_readable($localBackupPath)) {
+            throw new Exception("Failed to read backup file: {$localBackupPath}");
+        }
 
-        // A boundary is a unique string that serves as a separator between different parts of data
-        // in a single HTTP request, typically when using the content type multipart/related or multipart/form-data.
+        $backupData = (string) file_get_contents($localBackupPath);
+
         $boundary = '-------0123456789';
         $delimiter = "\r\n--{$boundary}\r\n";
         $closeDelimiter = "\r\n--{$boundary}--";
 
-        $folderId = $this->service->googleDisk('folder_id');
+        $folderId = (string) $this->service->googleDisk('folder_id');
 
         $metadata = json_encode([
             'name' => basename($localBackupPath),
@@ -54,10 +56,13 @@ final class GoogleService
         }
     }
 
+    /**
+     * @return array<int, array{id: string, name: string, createdTime: string, modifiedTime: string}>
+     */
     public function listBackups(): array
     {
         $accessToken = $this->getAccessToken();
-        $folderId = $this->service->googleDisk('folder_id');
+        $folderId = (string) $this->service->googleDisk('folder_id');
 
         $response = Http::withToken($accessToken)
             ->get('https://www.googleapis.com/drive/v3/files', [
@@ -71,7 +76,14 @@ final class GoogleService
             throw new Exception('Failed to list backups from Google Drive: '.$response->body());
         }
 
-        return $response->json('files');
+        $files = $response->json('files');
+
+        if (! is_array($files)) {
+            return [];
+        }
+
+        /** @var array<int, array{id: string, name: string, createdTime: string, modifiedTime: string}> $files */
+        return $files;
     }
 
     public function deleteFile(string $fileId): void
@@ -95,9 +107,9 @@ final class GoogleService
     private function getAccessToken(): string
     {
         $response = Http::asForm()->post('https://oauth2.googleapis.com/token', [
-            'client_id' => $this->service->googleDisk('client_id'),
-            'client_secret' => $this->service->googleDisk('client_secret'),
-            'refresh_token' => $this->service->googleDisk('refresh_token'),
+            'client_id' => (string) $this->service->googleDisk('client_id'),
+            'client_secret' => (string) $this->service->googleDisk('client_secret'),
+            'refresh_token' => (string) $this->service->googleDisk('refresh_token'),
             'grant_type' => 'refresh_token',
         ]);
 
@@ -105,6 +117,12 @@ final class GoogleService
             throw new Exception('Failed to fetch access token using refresh token: '.$response->body());
         }
 
-        return $response->json('access_token');
+        $token = $response->json('access_token');
+
+        if (! is_string($token)) {
+            throw new Exception('Google Drive returned no access token.');
+        }
+
+        return $token;
     }
 }
