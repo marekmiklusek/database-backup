@@ -1,6 +1,6 @@
 {
     "name": "marekmiklusek/database-backup",
-    "description": "A Laravel package for database backups",
+    "description": "Automated MySQL and MariaDB backups to local disk and Google Drive, with retention cleanup.",
     "keywords": [
         "laravel",
         "database",

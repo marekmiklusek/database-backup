@@ -9,7 +9,7 @@
   <a href="https://github.com/marekmiklusek/database-backup/blob/main/LICENSE.md"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
 </p>
 
-A lightweight package for automated MySQL database backups in Laravel applications. This package seamlessly integrates with both local storage and Google Drive, providing a reliable solution for database backup management.
+Automated MySQL and MariaDB backups for Laravel. Dumps go to the local disk, to Google Drive, or to both, and old backups are cleaned up on a retention schedule you set.
 
 ## Features
 - Simple and automated MySQL database backups
