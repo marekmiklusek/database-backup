@@ -26,42 +26,10 @@ final class BinaryService implements LocatesBinaries
             return false;
         }
 
-        foreach (explode(PATH_SEPARATOR, $path) as $directory) {
-            if ($directory === '') {
-                continue;
-            }
-
-            foreach ($this->extensions() as $extension) {
-                if ($this->isRunnable($directory.DIRECTORY_SEPARATOR.$binary.$extension)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function extensions(): array
-    {
-        $pathExt = $this->onWindows() ? getenv('PATHEXT') : false;
-
-        return is_string($pathExt) && $pathExt !== ''
-            ? array_merge(explode(PATH_SEPARATOR, $pathExt), [''])
-            : [''];
-    }
-
-    private function isRunnable(string $candidate): bool
-    {
-        return $this->onWindows()
-            ? is_file($candidate)
-            : is_executable($candidate);
-    }
-
-    private function onWindows(): bool
-    {
-        return DIRECTORY_SEPARATOR === '\\';
+        return array_any(
+            explode(PATH_SEPARATOR, $path),
+            fn (string $directory): bool => $directory !== ''
+                && is_executable($directory.DIRECTORY_SEPARATOR.$binary),
+        );
     }
 }
