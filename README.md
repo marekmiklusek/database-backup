@@ -97,13 +97,9 @@ php artisan db-backup:cleanup
 
 ## TLS/SSL Connections
 
-**No configuration needed.** The package always asks the dump client for an encrypted connection and skips certificate verification, so a server that forces TLS works out of the box — no more:
+**No configuration needed.** The package always asks the dump client for an encrypted connection and skips certificate verification, so a server that forces TLS works out of the box.
 
-```
-mysqldump: Got error: 2026: "TLS/SSL error: Certificate verification failure: The certificate is NOT trusted." when trying to connect
-```
-
-It also picks the dump client itself: if `mariadb-dump` is on the `PATH` it uses that binary and the MariaDB SSL syntax, otherwise `mysqldump` and `ssl-mode`. That removes the `mysqldump: Deprecated program name ... use mariadb-dump` warning too.
+It picks the dump client itself too: if `mariadb-dump` is on the `PATH` it uses that binary and the MariaDB SSL syntax, otherwise `mysqldump` and `ssl-mode`.
 
 **Verified connection (recommended when you have the CA certificate):**
 

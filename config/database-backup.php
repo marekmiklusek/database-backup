@@ -9,13 +9,9 @@ return [
     | Database Connection / SSL Configuration
     |--------------------------------------------------------------------------
     |
-    | The dump client is stricter about TLS than the app's PDO connection, so
-    | a server that forces TLS makes the dump fail with:
-    |   "TLS/SSL error: Certificate verification failure: ... NOT trusted"
-    |
-    | Out of the box the package handles this on its own: it always asks for an
-    | encrypted connection and skips certificate verification unless you hand it
-    | a CA certificate. Nothing below has to be set.
+    | The package always asks the dump client for an encrypted connection and
+    | skips certificate verification unless you hand it a CA certificate, so a
+    | server that forces TLS works without setting anything below.
     |
     | - ssl_mode:
     |     null           -> encrypt, do not verify the certificate (default)
@@ -30,8 +26,7 @@ return [
     |                  mysql otherwise (default)
     |     'mysql'   -> uses ssl-mode=... (MySQL 5.7+/8)
     |     'mariadb' -> uses ssl + ssl-verify-server-cert (MariaDB / mariadb-dump)
-    |   MariaDB servers reject `ssl-mode` with "unknown variable 'ssl-mode'",
-    |   so only pin this when auto-detection guesses wrong.
+    |   Only pin this when auto-detection guesses wrong.
     |
     */
 
