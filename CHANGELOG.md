@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A failed dump no longer leaves a 0-byte `.sql` file behind. The shell creates
   the file through the `>` redirect before the dump client exits, so every
   failed run left one on the disk until the retention window expired.
+- Every backup run on PHP 8.5 printed two deprecation notices for
+  `PDO::MYSQL_ATTR_SSL_CA` and `PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT`. The
+  `Pdo\Mysql` class those moved to exists on PHP 8.4 too, so the package now
+  reads the attributes from there.
 
 ### Changed
 

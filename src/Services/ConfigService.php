@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace MarekMiklusek\DatabaseBackup\Services;
 
-use PDO;
 use Exception;
+use Pdo\Mysql;
 use MarekMiklusek\DatabaseBackup\Enums\Driver;
 use MarekMiklusek\DatabaseBackup\Contracts\LocatesBinaries;
 use MarekMiklusek\DatabaseBackup\DatabaseBackupServiceProvider;
@@ -45,7 +45,7 @@ final readonly class ConfigService
         $sslCa = $this->packageString('database.ssl_ca')
             ?: $this->stringOrEmpty($connection['ssl_ca'] ?? null)
             ?: $this->stringOrEmpty($connection['sslca'] ?? null)
-            ?: $this->stringOrEmpty($options[PDO::MYSQL_ATTR_SSL_CA] ?? null);
+            ?: $this->stringOrEmpty($options[Mysql::ATTR_SSL_CA] ?? null);
 
         $sslMode = mb_strtoupper(
             $this->packageString('database.ssl_mode')
@@ -62,8 +62,8 @@ final readonly class ConfigService
             );
         }
 
-        $skipVerify = array_key_exists(PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT, $options)
-            && $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] === false;
+        $skipVerify = array_key_exists(Mysql::ATTR_SSL_VERIFY_SERVER_CERT, $options)
+            && $options[Mysql::ATTR_SSL_VERIFY_SERVER_CERT] === false;
 
         $verify = $verifyRequested && ! $skipVerify;
 

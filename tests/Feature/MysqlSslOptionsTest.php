@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Pdo\Mysql;
 use Tests\Fakes\FakeBinaryService;
 use MarekMiklusek\DatabaseBackup\Services\ConfigService;
 
@@ -79,7 +80,7 @@ it('honours the PDO option when the app opted out of verification', function ():
     config()->set('database-backup.database.ssl_ca', '/etc/ssl/ca.pem');
     config()->set('database-backup.database.ssl_mode', 'VERIFY_CA');
     config()->set('database.connections.mysql.options', [
-        PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => false,
+        Mysql::ATTR_SSL_VERIFY_SERVER_CERT => false,
     ]);
 
     expect($this->service->mysqlSslOptions())->toContain('ssl-mode=REQUIRED');
