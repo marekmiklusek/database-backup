@@ -110,7 +110,7 @@ MYSQL_SSL_MODE=VERIFY_CA
 
 `VERIFY_CA` and `VERIFY_IDENTITY` require `MYSQL_ATTR_SSL_CA`; without it the backup fails with a clear error instead of silently connecting unverified.
 
-**Overrides** — only if auto-detection guesses wrong:
+**Overrides**, only if auto-detection guesses wrong:
 
 ```env
 # force the dialect: 'mysql' or 'mariadb'
