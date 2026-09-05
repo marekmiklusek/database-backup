@@ -9,34 +9,36 @@ return [
     | Database Connection / SSL Configuration
     |--------------------------------------------------------------------------
     |
-    | mysqldump can be stricter about TLS than the app's PDO connection.
-    | If your DB server forces TLS (common after moving to a managed host),
-    | mysqldump may fail with:
+    | The dump client is stricter about TLS than the app's PDO connection, so
+    | a server that forces TLS makes the dump fail with:
     |   "TLS/SSL error: Certificate verification failure: ... NOT trusted"
     |
-    | Set the SSL mode below (usually via the MYSQL_SSL_MODE env var):
+    | Out of the box the package handles this on its own: it always asks for an
+    | encrypted connection and skips certificate verification unless you hand it
+    | a CA certificate. Nothing below has to be set.
     |
     | - ssl_mode:
-    |     null       -> no SSL options passed (default, backwards compatible)
-    |     'REQUIRED' -> force encrypted connection WITHOUT certificate verify
-    |                   (use when you don't have the server's CA cert)
+    |     null           -> encrypt, do not verify the certificate (default)
+    |     'REQUIRED'     -> same as null, spelled out
     |     'VERIFY_CA' / 'VERIFY_IDENTITY' -> require + verify (needs ssl_ca)
     |
     | - ssl_ca: absolute path to the server's CA certificate (.pem).
     |           Leave null if you don't have it.
     |
-    | - dump_client: which dump client dialect to emit SSL options for.
+    | - dump_client: which dump dialect to emit SSL options for.
+    |     null      -> auto-detect: mariadb when mariadb-dump is on the PATH,
+    |                  mysql otherwise (default)
     |     'mysql'   -> uses ssl-mode=... (MySQL 5.7+/8)
     |     'mariadb' -> uses ssl + ssl-verify-server-cert (MariaDB / mariadb-dump)
     |   MariaDB servers reject `ssl-mode` with "unknown variable 'ssl-mode'",
-    |   so set this to 'mariadb' when your server runs MariaDB.
+    |   so only pin this when auto-detection guesses wrong.
     |
     */
 
     'database' => [
         'ssl_mode' => env('MYSQL_SSL_MODE'),
         'ssl_ca' => env('MYSQL_ATTR_SSL_CA'),
-        'dump_client' => env('DB_BACKUP_DUMP_CLIENT', 'mysql'),
+        'dump_client' => env('DB_BACKUP_DUMP_CLIENT'),
 
         // Dump binary to invoke. Leave null to derive it from dump_client
         // ('mariadb' -> mariadb-dump, else mysqldump). Set an explicit path

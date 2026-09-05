@@ -5,6 +5,41 @@ All notable changes to this package are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The dump client no longer needs `MYSQL_SSL_MODE=REQUIRED` in the project's
+  `.env`. SSL options are always written to the credentials file, and without a
+  CA certificate the dump asks for an encrypted connection without verifying it.
+  Previously nothing was emitted unless `ssl_mode` was set, so a server that
+  forces TLS failed with `"TLS/SSL error: Certificate verification failure"`.
+- The dump dialect and binary are auto-detected instead of requiring
+  `DB_BACKUP_DUMP_CLIENT=mariadb`. When `mariadb-dump` is on the `PATH` the
+  package calls it and emits MariaDB SSL options, which also silences
+  `mysqldump: Deprecated program name`. Setting `dump_binary` to a path
+  containing `mariadb` picks the MariaDB dialect too.
+- `VERIFY_CA` and `VERIFY_IDENTITY` now fail with an explicit error when no CA
+  certificate is configured. They used to silently downgrade to an unverified
+  connection.
+- A failed dump no longer leaves a 0-byte `.sql` file behind. The shell creates
+  the file through the `>` redirect before the dump client exits, so every
+  failed run left one on the disk until the retention window expired.
+
+### Changed
+
+- `database.dump_client` defaults to `null` (auto-detect) instead of `'mysql'`.
+  Set it to `'mysql'` or `'mariadb'` only to override the detection.
+- `Services\DumpRunner` renamed to `Services\DumpService`, so every class in
+  `src/Services` carries the same suffix.
+
+### Added
+
+- `LocatesBinaries` contract with a `BinaryService` implementation, so `PATH`
+  lookups can be faked in tests.
+- `FakeDumpService` writes the empty file a failing shell redirect leaves, so
+  tests cover the failure path the way the shell behaves.
+
 ## [2.0.0] - 2026-08-25
 
 ### Security

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Tests\TestCase;
-use Tests\Fakes\FakeDumpRunner;
+use Tests\Fakes\FakeDumpService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Event;
@@ -64,13 +64,22 @@ function credentialsPathFrom(string $command): string
     return $matches[1];
 }
 
-function fakeDumps(FakeDumpRunner $runner): void
+function dumpPathFrom(string $command): string
+{
+    if (preg_match('/> "([^"]+)"/', $command, $matches) !== 1) {
+        throw new RuntimeException('The dump command carried no output path.');
+    }
+
+    return $matches[1];
+}
+
+function fakeDumps(FakeDumpService $runner): void
 {
     app()->instance(RunsDumps::class, $runner);
 }
 
 it('writes a dump to the local disk', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
 
     runBackup($this)->assertSuccessful();
 
@@ -78,7 +87,7 @@ it('writes a dump to the local disk', function (): void {
 });
 
 it('announces a successful backup', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
 
     runBackup($this)->assertSuccessful();
 
@@ -86,7 +95,7 @@ it('announces a successful backup', function (): void {
 });
 
 it('passes the credentials file and target database to the dump client', function (): void {
-    $runner = new FakeDumpRunner;
+    $runner = new FakeDumpService;
     fakeDumps($runner);
 
     runBackup($this)->assertSuccessful();
@@ -97,7 +106,7 @@ it('passes the credentials file and target database to the dump client', functio
 });
 
 it('removes the credentials file once the dump finishes', function (): void {
-    $runner = new FakeDumpRunner;
+    $runner = new FakeDumpService;
     fakeDumps($runner);
 
     runBackup($this)->assertSuccessful();
@@ -106,15 +115,24 @@ it('removes the credentials file once the dump finishes', function (): void {
 });
 
 it('fails when the dump client reports an error', function (): void {
-    fakeDumps(new FakeDumpRunner(code: 2, output: ['Access denied']));
+    fakeDumps(new FakeDumpService(code: 2, output: ['Access denied']));
 
     runBackup($this)->assertFailed();
 
     Event::assertDispatched(BackupFailed::class);
 });
 
+it('removes the half-written dump when the dump client fails', function (): void {
+    $runner = new FakeDumpService(code: 2);
+    fakeDumps($runner);
+
+    runBackup($this)->assertFailed();
+
+    expect(File::exists(dumpPathFrom($runner->commands[0])))->toBeFalse();
+});
+
 it('removes the credentials file even when the dump fails', function (): void {
-    $runner = new FakeDumpRunner(code: 2);
+    $runner = new FakeDumpService(code: 2);
     fakeDumps($runner);
 
     runBackup($this)->assertFailed();
@@ -123,14 +141,14 @@ it('removes the credentials file even when the dump fails', function (): void {
 });
 
 it('fails when the configured disk is unknown', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
     config()->set('database-backup.storage.disk', 'nope');
 
     runBackup($this)->assertFailed();
 });
 
 it('uploads to Google Drive and drops the local copy', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
     config()->set('database-backup.storage.disk', 'google');
     config()->set('filesystems.disks.google', [
         'driver' => 'google',
@@ -150,7 +168,7 @@ it('uploads to Google Drive and drops the local copy', function (): void {
 });
 
 it('keeps the local copy when both disks are in use', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
     config()->set('database-backup.storage.use_both_disks', true);
     config()->set('database-backup.storage.google_disk', 'google');
     config()->set('filesystems.disks.google', [
@@ -171,7 +189,7 @@ it('keeps the local copy when both disks are in use', function (): void {
 });
 
 it('runs cleanup afterwards when configured to', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
     config()->set('database-backup.cleanup.automatic', true);
     config()->set('database-backup.cleanup.days_to_keep', 14);
 
@@ -181,13 +199,13 @@ it('runs cleanup afterwards when configured to', function (): void {
 });
 
 it('reports the local disk when nothing is uploaded', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
 
     runBackup($this)->expectsOutputToContain('local')->assertSuccessful();
 });
 
 it('fails when the automatic cleanup cannot run', function (): void {
-    fakeDumps(new FakeDumpRunner);
+    fakeDumps(new FakeDumpService);
     config()->set('database-backup.cleanup.automatic', true);
     config()->set('database-backup.cleanup.days_to_keep', 14);
     config()->set('database-backup.storage.disk', 'google');

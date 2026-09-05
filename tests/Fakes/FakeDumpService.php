@@ -6,7 +6,7 @@ namespace Tests\Fakes;
 
 use MarekMiklusek\DatabaseBackup\Contracts\RunsDumps;
 
-final class FakeDumpRunner implements RunsDumps
+final class FakeDumpService implements RunsDumps
 {
     /**
      * @var array<int, string>
@@ -29,9 +29,7 @@ final class FakeDumpRunner implements RunsDumps
     {
         $this->commands[] = $command;
 
-        if ($this->code === 0) {
-            $this->writeDumpFile($command);
-        }
+        $this->writeDumpFile($command);
 
         return ['code' => $this->code, 'output' => $this->output];
     }
@@ -42,6 +40,6 @@ final class FakeDumpRunner implements RunsDumps
             return;
         }
 
-        file_put_contents($matches[1], $this->dumpContents);
+        file_put_contents($matches[1], $this->code === 0 ? $this->dumpContents : '');
     }
 }

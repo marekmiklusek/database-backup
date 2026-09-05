@@ -7,11 +7,25 @@ namespace MarekMiklusek\DatabaseBackup\Services;
 use PDO;
 use Exception;
 use MarekMiklusek\DatabaseBackup\Enums\Driver;
+use MarekMiklusek\DatabaseBackup\Contracts\LocatesBinaries;
 use MarekMiklusek\DatabaseBackup\DatabaseBackupServiceProvider;
 
-final class ConfigService
+final readonly class ConfigService
 {
     private const string MYSQL = 'mysql';
+
+    private const string MARIADB = 'mariadb';
+
+    private const string MARIADB_BINARY = 'mariadb-dump';
+
+    private const string MYSQL_BINARY = 'mysqldump';
+
+    private LocatesBinaries $binaries;
+
+    public function __construct(?LocatesBinaries $binaries = null)
+    {
+        $this->binaries = $binaries ?? new BinaryService;
+    }
 
     public function mysqlDB(string $key): string|int|bool
     {
@@ -28,8 +42,6 @@ final class ConfigService
         $connection = $this->mysqlConnection();
         $options = is_array($connection['options'] ?? null) ? $connection['options'] : [];
 
-        $client = mb_strtolower($this->packageString('database.dump_client') ?: 'mysql');
-
         $sslCa = $this->packageString('database.ssl_ca')
             ?: $this->stringOrEmpty($connection['ssl_ca'] ?? null)
             ?: $this->stringOrEmpty($connection['sslca'] ?? null)
@@ -41,31 +53,54 @@ final class ConfigService
                 ?: $this->stringOrEmpty($connection['sslmode'] ?? null)
         );
 
+        $verifyRequested = in_array($sslMode, ['VERIFY_CA', 'VERIFY_IDENTITY'], true);
+
+        if ($verifyRequested && $sslCa === '') {
+            throw new Exception(
+                "SSL mode [{$sslMode}] requires a CA certificate. Set database.ssl_ca in the ".
+                DatabaseBackupServiceProvider::CONFIG_NAME.' config, or lower the SSL mode to REQUIRED.'
+            );
+        }
+
         $skipVerify = array_key_exists(PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT, $options)
             && $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] === false;
 
-        if ($sslCa === '' && $sslMode === '' && ! $skipVerify) {
-            return '';
-        }
-
-        $verify = $sslCa !== '' && in_array($sslMode, ['VERIFY_CA', 'VERIFY_IDENTITY'], true);
+        $verify = $verifyRequested && ! $skipVerify;
 
         $lines = [];
 
-        if ($client === 'mariadb') {
+        if ($this->dumpClient() === self::MARIADB) {
             $lines[] = 'ssl';
+
             if ($sslCa !== '') {
                 $lines[] = "ssl-ca={$sslCa}";
             }
+
             $lines[] = 'ssl-verify-server-cert='.($verify ? '1' : '0');
         } else {
             if ($sslCa !== '') {
                 $lines[] = "ssl-ca={$sslCa}";
             }
-            $lines[] = 'ssl-mode='.($verify ? ($sslMode ?: 'VERIFY_CA') : 'REQUIRED');
+
+            $lines[] = 'ssl-mode='.($verify ? $sslMode : 'REQUIRED');
         }
 
         return PHP_EOL.implode(PHP_EOL, $lines).PHP_EOL;
+    }
+
+    public function dumpClient(): string
+    {
+        $configured = mb_strtolower($this->packageString('database.dump_client'));
+
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        if (mb_stripos($this->packageString('database.dump_binary'), self::MARIADB) !== false) {
+            return self::MARIADB;
+        }
+
+        return $this->binaries->exists(self::MARIADB_BINARY) ? self::MARIADB : self::MYSQL;
     }
 
     public function dumpBinary(): string
@@ -76,9 +111,9 @@ final class ConfigService
             return $binary;
         }
 
-        return mb_strtolower($this->packageString('database.dump_client')) === 'mariadb'
-            ? 'mariadb-dump'
-            : 'mysqldump';
+        return $this->dumpClient() === self::MARIADB
+            ? self::MARIADB_BINARY
+            : self::MYSQL_BINARY;
     }
 
     public function storage(string $key): string|int|bool

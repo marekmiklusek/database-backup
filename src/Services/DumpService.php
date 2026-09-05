@@ -6,7 +6,7 @@ namespace MarekMiklusek\DatabaseBackup\Services;
 
 use MarekMiklusek\DatabaseBackup\Contracts\RunsDumps;
 
-final class DumpRunner implements RunsDumps
+final class DumpService implements RunsDumps
 {
     /**
      * @return array{code: int, output: array<int, string>}

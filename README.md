@@ -95,33 +95,33 @@ If you prefer to manually clean up old backups, you can run the following Artisa
 php artisan db-backup:cleanup
 ```
 
-## TLS/SSL Connections (optional)
+## TLS/SSL Connections
 
-By default no SSL options are passed to the dump client, so most setups need **no extra configuration**.
-
-If your database server **forces TLS** (common on managed/shared hosts, especially after a server migration), the backup may fail with:
+**No configuration needed.** The package always asks the dump client for an encrypted connection and skips certificate verification, so a server that forces TLS works out of the box — no more:
 
 ```
 mysqldump: Got error: 2026: "TLS/SSL error: Certificate verification failure: The certificate is NOT trusted." when trying to connect
 ```
 
-Add the SSL settings to your `.env`:
+It also picks the dump client itself: if `mariadb-dump` is on the `PATH` it uses that binary and the MariaDB SSL syntax, otherwise `mysqldump` and `ssl-mode`. That removes the `mysqldump: Deprecated program name ... use mariadb-dump` warning too.
 
-```env
-# 'mysql' (default) or 'mariadb'. MariaDB rejects `ssl-mode`, so use 'mariadb'
-DB_BACKUP_DUMP_CLIENT=mariadb
-
-# Force an encrypted connection
-MYSQL_SSL_MODE=REQUIRED
-```
-
-> If the dump output shows `mysqldump: Deprecated program name ... use mariadb-dump`, your server is **MariaDB** → set `DB_BACKUP_DUMP_CLIENT=mariadb`. This also makes the package call `mariadb-dump` directly, which removes that warning. To force a specific binary, set `DB_BACKUP_DUMP_BINARY=/usr/bin/mariadb-dump`.
-
-**With a CA certificate (verified connection, recommended when available):**
+**Verified connection (recommended when you have the CA certificate):**
 
 ```env
 MYSQL_ATTR_SSL_CA=/path/to/ca-cert.pem
 MYSQL_SSL_MODE=VERIFY_CA
+```
+
+`VERIFY_CA` and `VERIFY_IDENTITY` require `MYSQL_ATTR_SSL_CA`; without it the backup fails with a clear error instead of silently connecting unverified.
+
+**Overrides** — only if auto-detection guesses wrong:
+
+```env
+# force the dialect: 'mysql' or 'mariadb'
+DB_BACKUP_DUMP_CLIENT=mariadb
+
+# force the binary
+DB_BACKUP_DUMP_BINARY=/usr/bin/mariadb-dump
 ```
 
 After changing `.env`, clear the config cache:

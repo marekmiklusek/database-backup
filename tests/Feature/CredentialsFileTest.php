@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Tests\Fakes\FakeBinaryService;
 use Illuminate\Support\Facades\File;
 use MarekMiklusek\DatabaseBackup\Services\ConfigService;
 use MarekMiklusek\DatabaseBackup\Commands\BackupRunCommand;
@@ -16,11 +17,14 @@ beforeEach(function (): void {
     ]);
 });
 
-function writeCredentials(): string
+/**
+ * @param  array<int, string>  $binariesOnPath
+ */
+function writeCredentials(array $binariesOnPath = []): string
 {
     $command = new BackupRunCommand;
     $method = new ReflectionMethod($command, 'writeCredentialsFile');
-    $path = $method->invoke($command, new ConfigService);
+    $path = $method->invoke($command, new ConfigService(new FakeBinaryService($binariesOnPath)));
 
     if (! is_string($path)) {
         throw new RuntimeException('Expected writeCredentialsFile() to return a path.');
@@ -38,6 +42,24 @@ it('writes the credentials the dump client needs', function (): void {
         ->toContain('password=s3cr3t-p4ssw0rd')
         ->toContain('host=127.0.0.1')
         ->toContain('port=3306');
+
+    File::delete($path);
+});
+
+it('always asks the dump client for an encrypted connection', function (): void {
+    $path = writeCredentials();
+
+    expect(File::get($path))->toContain('ssl-mode=REQUIRED');
+
+    File::delete($path);
+});
+
+it('speaks MariaDB SSL options when mariadb-dump is installed', function (): void {
+    $path = writeCredentials(['mariadb-dump']);
+
+    expect(File::get($path))
+        ->toContain('ssl-verify-server-cert=0')
+        ->not->toContain('ssl-mode');
 
     File::delete($path);
 });

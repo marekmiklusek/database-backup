@@ -64,6 +64,8 @@ final class BackupRunCommand extends Command
             }
 
             if ($resultCode !== 0) {
+                File::delete($localBackupPath);
+
                 throw new Exception(
                     "Database backup failed (mysqldump exit code: {$resultCode}, mysqldump output: ".implode(PHP_EOL, $output).')'
                 );

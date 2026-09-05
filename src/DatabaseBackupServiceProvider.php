@@ -8,9 +8,11 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use MarekMiklusek\DatabaseBackup\Contracts\RunsDumps;
 use MarekMiklusek\DatabaseBackup\Events\BackupFailed;
-use MarekMiklusek\DatabaseBackup\Services\DumpRunner;
 use MarekMiklusek\DatabaseBackup\Events\BackupCreated;
+use MarekMiklusek\DatabaseBackup\Services\DumpService;
+use MarekMiklusek\DatabaseBackup\Services\BinaryService;
 use MarekMiklusek\DatabaseBackup\Commands\BackupRunCommand;
+use MarekMiklusek\DatabaseBackup\Contracts\LocatesBinaries;
 use MarekMiklusek\DatabaseBackup\Commands\BackupCleanupCommand;
 use MarekMiklusek\DatabaseBackup\Listeners\SendBackupNotification;
 
@@ -22,7 +24,8 @@ final class DatabaseBackupServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom($this->configPath(), self::CONFIG_NAME);
 
-        $this->app->bind(RunsDumps::class, DumpRunner::class);
+        $this->app->bind(RunsDumps::class, DumpService::class);
+        $this->app->singleton(LocatesBinaries::class, BinaryService::class);
     }
 
     public function boot(): void

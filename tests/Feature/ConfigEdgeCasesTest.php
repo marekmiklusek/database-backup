@@ -2,10 +2,11 @@
 
 declare(strict_types=1);
 
+use Tests\Fakes\FakeBinaryService;
 use MarekMiklusek\DatabaseBackup\Services\ConfigService;
 
 beforeEach(function (): void {
-    $this->service = new ConfigService;
+    $this->service = new ConfigService(new FakeBinaryService);
 });
 
 it('falls back to the google disk name when none is configured', function (): void {
@@ -25,7 +26,7 @@ it('keeps using the configured disk when it is already the google one', function
 it('treats a missing mysql connection as empty', function (): void {
     config()->set('database.connections.mysql', 'not-an-array');
 
-    expect($this->service->mysqlSslOptions())->toBe('');
+    expect($this->service->mysqlSslOptions())->toBe(PHP_EOL.'ssl-mode=REQUIRED'.PHP_EOL);
 });
 
 it('throws when the config section is not an array', function (): void {
