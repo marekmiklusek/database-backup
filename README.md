@@ -43,6 +43,19 @@ composer require marekmiklusek/database-backup
 php artisan vendor:publish --tag=database-backup-config
 ```
 
+### Upgrading
+
+A published `config/database-backup.php` overrides the package's own, so a
+config file from an older version keeps its old defaults and the package
+behaves as if nothing changed. After upgrading, republish it:
+
+```bash
+php artisan vendor:publish --tag=database-backup-config --force
+php artisan config:clear
+```
+
+Projects that never published the config need no action.
+
 ## Storage Configuration
 Backups are stored locally by default using the `local` disk.
 

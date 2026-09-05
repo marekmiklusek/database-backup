@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+If the project published the config file, republish it. The defaults changed,
+and a stale `config/database-backup.php` overrides the package's own, so none
+of the fixes below take effect until you do:
+
+```bash
+php artisan vendor:publish --tag=database-backup-config --force
+php artisan config:clear
+```
+
+Projects that never published the config need no action.
+
 ### Fixed
 
 - The dump client no longer needs `MYSQL_SSL_MODE=REQUIRED` in the project's
