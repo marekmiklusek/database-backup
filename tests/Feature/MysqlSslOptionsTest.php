@@ -33,7 +33,7 @@ it('verifies the certificate when a CA and VERIFY_CA are configured', function (
     config()->set('database-backup.database.ssl_mode', 'VERIFY_CA');
 
     expect($this->service->mysqlSslOptions())
-        ->toContain('ssl-ca=/etc/ssl/ca.pem')
+        ->toContain('ssl-ca="/etc/ssl/ca.pem"')
         ->toContain('ssl-mode=VERIFY_CA');
 });
 
@@ -41,7 +41,7 @@ it('falls back to REQUIRED when a CA is given without a verifying mode', functio
     config()->set('database-backup.database.ssl_ca', '/etc/ssl/ca.pem');
 
     expect($this->service->mysqlSslOptions())
-        ->toContain('ssl-ca=/etc/ssl/ca.pem')
+        ->toContain('ssl-ca="/etc/ssl/ca.pem"')
         ->toContain('ssl-mode=REQUIRED');
 });
 
@@ -66,14 +66,28 @@ it('verifies the server certificate on MariaDB when asked to', function (): void
     config()->set('database-backup.database.ssl_mode', 'VERIFY_IDENTITY');
 
     expect($this->service->mysqlSslOptions())
-        ->toContain('ssl-ca=/etc/ssl/ca.pem')
+        ->toContain('ssl-ca="/etc/ssl/ca.pem"')
         ->toContain('ssl-verify-server-cert=1');
+});
+
+it('quotes and escapes a CA path with spaces, # and backslashes', function (): void {
+    config()->set('database-backup.database.ssl_ca', 'C:\\My Certs\\#1 "ca".pem');
+
+    expect($this->service->mysqlSslOptions())
+        ->toContain('ssl-ca="C:\\\\My Certs\\\\#1 \\"ca\\".pem"'.PHP_EOL);
+});
+
+it('quotes and escapes a CA path in the MariaDB dialect', function (): void {
+    config()->set('database-backup.database.dump_client', 'mariadb');
+    config()->set('database-backup.database.ssl_ca', '/etc/ssl/my #ca.pem');
+
+    expect($this->service->mysqlSslOptions())->toContain('ssl-ca="/etc/ssl/my #ca.pem"'.PHP_EOL);
 });
 
 it('reads the CA from the mysql connection when the package config has none', function (): void {
     config()->set('database.connections.mysql.ssl_ca', '/from/connection.pem');
 
-    expect($this->service->mysqlSslOptions())->toContain('ssl-ca=/from/connection.pem');
+    expect($this->service->mysqlSslOptions())->toContain('ssl-ca="/from/connection.pem"');
 });
 
 it('honours the PDO option when the app opted out of verification', function (): void {

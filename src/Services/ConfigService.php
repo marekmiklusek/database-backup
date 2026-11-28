@@ -73,19 +73,26 @@ final readonly class ConfigService
             $lines[] = 'ssl';
 
             if ($sslCa !== '') {
-                $lines[] = "ssl-ca={$sslCa}";
+                $lines[] = 'ssl-ca='.$this->quoteOptionValue($sslCa);
             }
 
             $lines[] = 'ssl-verify-server-cert='.($verify ? '1' : '0');
         } else {
             if ($sslCa !== '') {
-                $lines[] = "ssl-ca={$sslCa}";
+                $lines[] = 'ssl-ca='.$this->quoteOptionValue($sslCa);
             }
 
             $lines[] = 'ssl-mode='.($verify ? $sslMode : 'REQUIRED');
         }
 
         return PHP_EOL.implode(PHP_EOL, $lines).PHP_EOL;
+    }
+
+    public function quoteOptionValue(string|int|bool $value): string
+    {
+        $escaped = strtr((string) $value, ['\\' => '\\\\', '"' => '\\"']);
+
+        return '"'.$escaped.'"';
     }
 
     public function dumpClient(): string

@@ -38,10 +38,33 @@ it('writes the credentials the dump client needs', function (): void {
 
     expect(File::get($path))
         ->toContain('[client]')
-        ->toContain('user=dbuser')
-        ->toContain('password=s3cr3t-p4ssw0rd')
-        ->toContain('host=127.0.0.1')
+        ->toContain('user="dbuser"')
+        ->toContain('password="s3cr3t-p4ssw0rd"')
+        ->toContain('host="127.0.0.1"')
         ->toContain('port=3306');
+
+    File::delete($path);
+});
+
+it('quotes and escapes a password the option file would otherwise cut at #', function (): void {
+    config()->set('database.connections.mysql.password', 'a#b;c"d\\e f');
+
+    $path = writeCredentials();
+
+    expect(File::get($path))->toContain('password="a#b;c\\"d\\\\e f"'."\n");
+
+    File::delete($path);
+});
+
+it('quotes and escapes the user and host', function (): void {
+    config()->set('database.connections.mysql.username', 'db"user\\');
+    config()->set('database.connections.mysql.host', 'db#host');
+
+    $path = writeCredentials();
+
+    expect(File::get($path))
+        ->toContain('user="db\\"user\\\\"'."\n")
+        ->toContain('host="db#host"'."\n");
 
     File::delete($path);
 });

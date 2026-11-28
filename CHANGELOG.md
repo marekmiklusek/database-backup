@@ -22,6 +22,12 @@ Projects that never published the config need no action.
 
 ### Fixed
 
+- A database password containing `#` no longer breaks every backup. The
+  credentials file wrote values unquoted, and MySQL and MariaDB read `#` in an
+  option file as the start of a comment, so the password was cut short and the
+  dump failed with `1045 Access denied (using password: YES)`, leaving no
+  backup. `user`, `password`, `host` and `ssl-ca` are now written in double
+  quotes with `\` and `"` escaped.
 - The dump client no longer needs `MYSQL_SSL_MODE=REQUIRED` in the project's
   `.env`. SSL options are always written to the credentials file, and without a
   CA certificate the dump asks for an encrypted connection without verifying it.

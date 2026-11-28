@@ -111,9 +111,9 @@ final class BackupRunCommand extends Command
 
         $contents = <<<CNF
             [client]
-            user={$service->mysqlDB('username')}
-            password={$service->mysqlDB('password')}
-            host={$service->mysqlDB('host')}
+            user={$service->quoteOptionValue($service->mysqlDB('username'))}
+            password={$service->quoteOptionValue($service->mysqlDB('password'))}
+            host={$service->quoteOptionValue($service->mysqlDB('host'))}
             port={$service->mysqlDB('port')}
             CNF;
 
