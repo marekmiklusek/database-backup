@@ -19,6 +19,8 @@ use MarekMiklusek\DatabaseBackup\Notifications\CleanupSuccessNotification;
 
 final class BackupCleanupCommand extends Command
 {
+    private const array BACKUP_EXTENSIONS = ['.sql.gz', '.sql'];
+
     /**
      * @var string
      */
@@ -49,11 +51,11 @@ final class BackupCleanupCommand extends Command
 
             if ($service->usesBothDisks()) {
                 $this->cleanupLocalBackups($service, $daysToKeep);
-                $this->cleanupGoogleBackups($daysToKeep);
+                $this->cleanupGoogleBackups($service, $daysToKeep);
                 $this->line("\033[42m SUCCESS \033[0m Cleanup complete for both disks!");
             } else {
                 $driver === Driver::GOOGLE->value
-                    ? $this->cleanupGoogleBackups($daysToKeep)
+                    ? $this->cleanupGoogleBackups($service, $daysToKeep)
                     : $this->cleanupLocalBackups($service, $daysToKeep);
 
                 $this->line('');
@@ -133,12 +135,20 @@ final class BackupCleanupCommand extends Command
 
     private function isBackupFile(string $filename, string $prefix): bool
     {
-        return str_starts_with($filename, "{$prefix}_") && str_ends_with($filename, '.sql');
+        return str_starts_with($filename, "{$prefix}_") && $this->backupExtension($filename) !== '';
+    }
+
+    private function backupExtension(string $filename): string
+    {
+        return array_find(
+            self::BACKUP_EXTENSIONS,
+            fn (string $extension): bool => str_ends_with($filename, $extension),
+        ) ?? '';
     }
 
     private function backupCreatedAt(string $filename, string $prefix, string $dateFormat): ?Carbon
     {
-        $stamp = mb_substr($filename, mb_strlen($prefix) + 1, -mb_strlen('.sql'));
+        $stamp = mb_substr($filename, mb_strlen($prefix) + 1, -mb_strlen($this->backupExtension($filename)));
 
         try {
             return Carbon::rawCreateFromFormat($dateFormat, $stamp);
@@ -147,13 +157,18 @@ final class BackupCleanupCommand extends Command
         }
     }
 
-    private function cleanupGoogleBackups(int $daysToKeep): void
+    private function cleanupGoogleBackups(ConfigService $service, int $daysToKeep): void
     {
         $countDeleted = 0;
+        $prefix = $service->filenamePrefix();
         $googleService = new GoogleService;
         $files = $googleService->listBackups();
 
         foreach ($files as $file) {
+            if (! $this->isBackupFile($file['name'], $prefix)) {
+                continue;
+            }
+
             $created = Carbon::parse($file['createdTime']);
             $lastModified = Carbon::parse($file['modifiedTime']);
 

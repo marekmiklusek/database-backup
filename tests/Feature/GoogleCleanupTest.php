@@ -16,6 +16,7 @@ beforeEach(function (): void {
     config()->set('database-backup.storage.google_disk', 'google');
     config()->set('database-backup.storage.use_both_disks', false);
     config()->set('database-backup.cleanup.days_to_keep', 14);
+    config()->set('database-backup.storage.filename.prefix', 'testing');
     config()->set('filesystems.disks.google', [
         'driver' => 'google',
         'client_id' => 'cid',
@@ -48,11 +49,11 @@ function fakeDrive(array $files): void
 /**
  * @return array{id: string, name: string, createdTime: string, modifiedTime: string}
  */
-function driveFile(string $id, int $ageInDays): array
+function driveFile(string $id, int $ageInDays, string $extension = '.sql'): array
 {
     $stamp = now()->subDays($ageInDays)->toIso8601String();
 
-    return ['id' => $id, 'name' => "testing_{$id}.sql", 'createdTime' => $stamp, 'modifiedTime' => $stamp];
+    return ['id' => $id, 'name' => "testing_{$id}{$extension}", 'createdTime' => $stamp, 'modifiedTime' => $stamp];
 }
 
 it('deletes Drive backups past the retention window', function (): void {
@@ -126,4 +127,45 @@ it('cleans both disks when configured to use them together', function (): void {
     driveCleanup($this)->assertSuccessful();
 
     File::deleteDirectory($dir);
+});
+
+it('deletes old Drive backups of both extensions and keeps fresh ones', function (): void {
+    fakeDrive([
+        driveFile('old-compressed', 400, '.sql.gz'),
+        driveFile('old-uncompressed', 400),
+        driveFile('fresh-compressed', 1, '.sql.gz'),
+    ]);
+
+    driveCleanup($this)->assertSuccessful();
+
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/old-compressed'));
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/old-uncompressed'));
+    Http::assertNotSent(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/fresh-compressed'));
+});
+
+it('leaves files in the Drive folder that are not its backups alone', function (string $name): void {
+    $stamp = now()->subDays(400)->toIso8601String();
+    fakeDrive([['id' => 'foreign', 'name' => $name, 'createdTime' => $stamp, 'modifiedTime' => $stamp]]);
+
+    driveCleanup($this)->expectsOutputToContain('No old')->assertSuccessful();
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() === 'DELETE');
+})->with([
+    'other document' => 'invoices.pdf',
+    'other prefix' => 'someone_elses_2020-01-01_00-00-00.sql',
+    'other extension' => 'testing_2020-01-01_00-00-00.tar.gz',
+    'prefix without separator' => 'testing2020-01-01_00-00-00.sql.gz',
+]);
+
+it('deletes old Drive backups while leaving a foreign file next to them', function (): void {
+    $stamp = now()->subDays(400)->toIso8601String();
+    fakeDrive([
+        driveFile('old', 400, '.sql.gz'),
+        ['id' => 'foreign', 'name' => 'notes.txt', 'createdTime' => $stamp, 'modifiedTime' => $stamp],
+    ]);
+
+    driveCleanup($this)->assertSuccessful();
+
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/old'));
+    Http::assertNotSent(fn (Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/foreign'));
 });

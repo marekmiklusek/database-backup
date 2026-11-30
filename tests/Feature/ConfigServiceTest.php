@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Tests\Fakes\FakeBinaryService;
 use MarekMiklusek\DatabaseBackup\Services\ConfigService;
 
 beforeEach(function (): void {
@@ -42,3 +43,34 @@ it('builds the local directory from the filesystem root', function (): void {
 
     expect($this->service->localDirectory())->toBe('/srv/storage/dumps');
 });
+
+it('compresses backups by default', function (): void {
+    expect($this->service->compresses())->toBeTrue();
+});
+
+it('stops compressing when compression is turned off', function (): void {
+    config()->set('database-backup.storage.compress', false);
+
+    expect($this->service->compresses())->toBeFalse();
+});
+
+it('compresses when a published config predates the compress key', function (): void {
+    config()->set('database-backup.storage', ['disk' => 'local', 'directory' => 'database-backups']);
+
+    expect($this->service->compresses())->toBeTrue();
+});
+
+it('returns the compression binaries found on the PATH', function (): void {
+    $service = new ConfigService(new FakeBinaryService(['gzip', 'bash']));
+
+    expect($service->gzipBinary())->toBe('gzip')
+        ->and($service->bashBinary())->toBe('bash');
+});
+
+it('fails when gzip is not on the PATH', function (): void {
+    new ConfigService(new FakeBinaryService(['bash']))->gzipBinary();
+})->throws(Exception::class, 'Binary [gzip] was not found on the PATH, but compression needs it. Install it or set storage.compress to false in the database-backup config.');
+
+it('fails when bash is not on the PATH', function (): void {
+    new ConfigService(new FakeBinaryService(['gzip']))->bashBinary();
+})->throws(Exception::class, 'Binary [bash] was not found on the PATH');

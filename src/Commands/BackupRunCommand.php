@@ -20,6 +20,8 @@ use MarekMiklusek\DatabaseBackup\Services\GoogleService;
 
 final class BackupRunCommand extends Command
 {
+    private const string DUMP_COMPLETED_MARKER = '-- Dump completed';
+
     /**
      * @var string
      */
@@ -39,8 +41,10 @@ final class BackupRunCommand extends Command
             $driver = $service->getDriver();
             $localDirectory = $service->localDirectory();
 
+            $compresses = $service->compresses();
+
             $date = now()->format($service->filenameDateFormat());
-            $filename = $service->filenamePrefix()."_{$date}.sql";
+            $filename = $service->filenamePrefix()."_{$date}".($compresses ? '.sql.gz' : '.sql');
 
             File::ensureDirectoryExists($localDirectory);
             $localBackupPath = "{$localDirectory}/{$filename}";
@@ -48,15 +52,7 @@ final class BackupRunCommand extends Command
             $credentialsFile = $this->writeCredentialsFile($service);
 
             try {
-                $command = sprintf(
-                    '%s --defaults-extra-file="%s" %s > "%s"',
-                    $service->dumpBinary(),
-                    $credentialsFile,
-                    $service->mysqlDB('database'),
-                    $localBackupPath,
-                );
-
-                $result = $dumps->run($command);
+                $result = $dumps->run($this->dumpCommand($service, $credentialsFile, $localBackupPath, $compresses));
                 $resultCode = $result['code'];
                 $output = $result['output'];
             } finally {
@@ -70,6 +66,8 @@ final class BackupRunCommand extends Command
                     "Database backup failed (mysqldump exit code: {$resultCode}, mysqldump output: ".implode(PHP_EOL, $output).')'
                 );
             }
+
+            $this->ensureDumpIsComplete($service, $dumps, $localBackupPath, $compresses);
 
             if ($service->usesBothDisks()) {
                 $this->storeBackupToGoogle($localDirectory, $localBackupPath, true);
@@ -120,6 +118,76 @@ final class BackupRunCommand extends Command
         File::put($path, $contents.$service->mysqlSslOptions());
 
         return $path;
+    }
+
+    private function dumpCommand(ConfigService $service, string $credentialsFile, string $localBackupPath, bool $compresses): string
+    {
+        $dumpCommand = sprintf(
+            '%s --defaults-extra-file="%s" %s',
+            $service->dumpBinary(),
+            $credentialsFile,
+            $service->mysqlDB('database'),
+        );
+
+        if (! $compresses) {
+            return sprintf('%s > "%s"', $dumpCommand, $localBackupPath);
+        }
+
+        return $this->bashPipeline(
+            $service,
+            sprintf('%s | %s > "%s"', $dumpCommand, $service->gzipBinary(), $localBackupPath),
+        );
+    }
+
+    private function bashPipeline(ConfigService $service, string $pipeline): string
+    {
+        $script = 'set -o pipefail; '.$pipeline;
+
+        return sprintf("%s -c '%s'", $service->bashBinary(), str_replace("'", "'\\''", $script));
+    }
+
+    private function ensureDumpIsComplete(ConfigService $service, RunsDumps $dumps, string $localBackupPath, bool $compresses): void
+    {
+        clearstatcache(true, $localBackupPath);
+
+        if (! File::exists($localBackupPath) || File::size($localBackupPath) === 0) {
+            File::delete($localBackupPath);
+
+            throw new Exception("Database backup failed (the dump file is missing or empty: {$localBackupPath})");
+        }
+
+        $lastLine = $compresses
+            ? $this->lastCompressedLine($service, $dumps, $localBackupPath)
+            : $this->lastPlainLine($localBackupPath);
+
+        if (! str_starts_with($lastLine, self::DUMP_COMPLETED_MARKER)) {
+            File::delete($localBackupPath);
+
+            throw new Exception(
+                'Database backup failed (the dump is incomplete or corrupt, it does not end with "'.self::DUMP_COMPLETED_MARKER."\": {$localBackupPath})"
+            );
+        }
+    }
+
+    private function lastCompressedLine(ConfigService $service, RunsDumps $dumps, string $localBackupPath): string
+    {
+        $result = $dumps->run($this->bashPipeline(
+            $service,
+            sprintf('%s -cd "%s" | tail -n 1', $service->gzipBinary(), $localBackupPath),
+        ));
+
+        if ($result['code'] !== 0) {
+            return '';
+        }
+
+        return mb_trim(implode(PHP_EOL, $result['output']));
+    }
+
+    private function lastPlainLine(string $localBackupPath): string
+    {
+        $tail = (string) file_get_contents($localBackupPath, offset: max(0, File::size($localBackupPath) - 1024));
+
+        return Str::afterLast(mb_rtrim($tail), "\n");
     }
 
     private function storeBackupToGoogle(string $localDirectory, string $localBackupPath, bool $useBothDisks = false): void

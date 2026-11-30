@@ -43,13 +43,13 @@ function runCleanup(TestCase $test): PendingCommand
     return $command;
 }
 
-function makeBackup(int $ageInDays): string
+function makeBackup(int $ageInDays, string $extension = '.sql'): string
 {
     $prefix = configString('database-backup.storage.filename.prefix');
     $stamp = now()->subDays($ageInDays)->format(configString('database-backup.storage.filename.date_format'));
 
     File::ensureDirectoryExists(backupDir());
-    $path = backupDir()."/{$prefix}_{$stamp}.sql";
+    $path = backupDir()."/{$prefix}_{$stamp}{$extension}";
     File::put($path, '-- dump');
 
     return $path;
@@ -108,4 +108,52 @@ it('falls back to the modified time when the filename has no parsable date', fun
     runCleanup($this)->assertSuccessful();
 
     expect(File::exists($path))->toBeFalse();
+});
+
+it('deletes old backups of both extensions', function (string $extension): void {
+    $old = makeBackup(400, $extension);
+
+    runCleanup($this)->assertSuccessful();
+
+    expect(File::exists($old))->toBeFalse();
+})->with(['compressed' => '.sql.gz', 'uncompressed' => '.sql']);
+
+it('keeps fresh backups of both extensions', function (string $extension): void {
+    $fresh = makeBackup(2, $extension);
+
+    runCleanup($this)->assertSuccessful();
+
+    expect(File::exists($fresh))->toBeTrue();
+})->with(['compressed' => '.sql.gz', 'uncompressed' => '.sql']);
+
+it('dates a compressed backup from its filename rather than its modified time', function (): void {
+    $fresh = makeBackup(2, '.sql.gz');
+    touch($fresh, now()->subDays(400)->getTimestamp());
+
+    runCleanup($this)->assertSuccessful();
+
+    expect(File::exists($fresh))->toBeTrue();
+});
+
+it('removes old uncompressed backups left over next to compressed ones', function (): void {
+    $oldUncompressed = makeBackup(400);
+    $oldCompressed = makeBackup(300, '.sql.gz');
+    $freshCompressed = makeBackup(1, '.sql.gz');
+
+    runCleanup($this)->assertSuccessful();
+
+    expect(File::exists($oldUncompressed))->toBeFalse()
+        ->and(File::exists($oldCompressed))->toBeFalse()
+        ->and(File::exists($freshCompressed))->toBeTrue();
+});
+
+it('leaves gzip files that are not its backups alone', function (): void {
+    File::ensureDirectoryExists(backupDir());
+    $foreign = backupDir().'/testing_2020-01-01_00-00-00.tar.gz';
+    File::put($foreign, 'keep me');
+    touch($foreign, now()->subDays(400)->getTimestamp());
+
+    runCleanup($this)->assertSuccessful();
+
+    expect(File::exists($foreign))->toBeTrue();
 });

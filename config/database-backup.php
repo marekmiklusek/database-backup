@@ -54,12 +54,15 @@ return [
     |                Only consulted when uploading to Drive, so 'disk' can stay
     |                'local' while 'use_both_disks' is on.
     | - use_both_disks: If true, saves backups to both local and Google Drive
+    | - compress: If true, streams the dump through gzip into a .sql.gz file,
+    |             so an uncompressed dump never touches the disk. Needs gzip
+    |             and bash on the PATH. Set false to keep plain .sql files.
     | - directory: Custom local directory name where backups will be stored
     | - filename: Customizable naming pattern for backup files
     |   - prefix: Usually database name (defaults to Laravel env value)
     |   - date_format: Timestamp format for unique filenames
     |
-    | Example filename: laravel_2025-01-10_14-30-00.sql
+    | Example filename: laravel_2025-01-10_14-30-00.sql.gz
     |
     */
 
@@ -69,6 +72,8 @@ return [
         'google_disk' => 'google',
 
         'use_both_disks' => false,
+
+        'compress' => true,
 
         'directory' => 'database-backups',
 

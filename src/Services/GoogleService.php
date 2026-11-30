@@ -40,7 +40,7 @@ final readonly class GoogleService
             ."Content-Type: application/json; charset=UTF-8\r\n\r\n"
             ."{$metadata}\r\n"
             .$delimiter
-            ."Content-Type: application/zip\r\n"
+            ."Content-Type: {$this->backupMimeType($localBackupPath)}\r\n"
             ."Content-Transfer-Encoding: base64\r\n\r\n"
             .base64_encode($backupData)."\r\n"
             .$closeDelimiter;
@@ -103,6 +103,11 @@ final readonly class GoogleService
     | Private functions
     |--------------------------------------------------------------------------
     */
+
+    private function backupMimeType(string $localBackupPath): string
+    {
+        return str_ends_with($localBackupPath, '.gz') ? 'application/gzip' : 'application/sql';
+    }
 
     private function getAccessToken(): string
     {

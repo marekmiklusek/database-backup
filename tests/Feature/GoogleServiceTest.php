@@ -128,3 +128,26 @@ it('fails when the token response carries no token', function (): void {
 
     (new GoogleService)->listBackups();
 })->throws(Exception::class, 'Google Drive returned no access token');
+
+it('uploads a backup with the mime type of its extension', function (string $filename, string $mimeType): void {
+    Http::fake([
+        TOKEN_URL => Http::response(['access_token' => 'token-abc']),
+        UPLOAD_URL => Http::response(['id' => 'file-1']),
+    ]);
+
+    $path = sys_get_temp_dir().'/'.$filename;
+    File::put($path, '-- dump');
+
+    try {
+        (new GoogleService)->uploadBackup($path);
+    } finally {
+        File::delete($path);
+    }
+
+    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'upload/drive/v3/files')
+        && str_contains($request->body(), "Content-Type: {$mimeType}\r\n")
+        && str_contains($request->body(), '"name":"'.$filename.'"'));
+})->with([
+    'compressed' => ['shop_2026-11-30_10-00-00.sql.gz', 'application/gzip'],
+    'uncompressed' => ['shop_2026-11-30_10-00-00.sql', 'application/sql'],
+]);

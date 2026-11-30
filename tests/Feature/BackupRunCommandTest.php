@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Tests\TestCase;
 use Tests\Fakes\FakeDumpService;
+use Tests\Fakes\FakeBinaryService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Event;
@@ -11,6 +12,7 @@ use Illuminate\Testing\PendingCommand;
 use MarekMiklusek\DatabaseBackup\Contracts\RunsDumps;
 use MarekMiklusek\DatabaseBackup\Events\BackupFailed;
 use MarekMiklusek\DatabaseBackup\Events\BackupCreated;
+use MarekMiklusek\DatabaseBackup\Contracts\LocatesBinaries;
 
 beforeEach(function (): void {
     Event::fake([BackupCreated::class, BackupFailed::class]);
@@ -28,6 +30,8 @@ beforeEach(function (): void {
     config()->set('database-backup.storage.filename.prefix', 'testing');
     config()->set('database-backup.storage.filename.date_format', 'Y-m-d_H-i-s');
     config()->set('database-backup.cleanup.automatic', false);
+
+    fakeBinaries(['bash', 'gzip']);
 
     File::deleteDirectory(runDir());
 });
@@ -76,6 +80,14 @@ function dumpPathFrom(string $command): string
 function fakeDumps(FakeDumpService $runner): void
 {
     app()->instance(RunsDumps::class, $runner);
+}
+
+/**
+ * @param  array<int, string>  $binariesOnPath
+ */
+function fakeBinaries(array $binariesOnPath): void
+{
+    app()->instance(LocatesBinaries::class, new FakeBinaryService($binariesOnPath));
 }
 
 it('writes a dump to the local disk', function (): void {
@@ -224,4 +236,156 @@ it('fails when the automatic cleanup cannot run', function (): void {
     ]);
 
     runBackup($this)->expectsOutputToContain('Automatic cleanup failed')->assertFailed();
+});
+
+it('names a compressed backup with the .sql.gz extension', function (): void {
+    fakeDumps(new FakeDumpService);
+
+    runBackup($this)->assertSuccessful();
+
+    expect(File::files(runDir())[0]->getFilename())->toMatch('/^testing_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.sql\.gz$/');
+});
+
+it('streams the dump straight into gzip under pipefail', function (): void {
+    $runner = new FakeDumpService;
+    fakeDumps($runner);
+
+    runBackup($this)->assertSuccessful();
+
+    expect($runner->commands[0])
+        ->toStartWith("bash -c 'set -o pipefail; mysqldump --defaults-extra-file=\"")
+        ->toContain(' shop | gzip > "')
+        ->toEndWith(".sql.gz\"'");
+});
+
+it('checks the compressed dump ends with the completion marker', function (): void {
+    $runner = new FakeDumpService;
+    fakeDumps($runner);
+
+    runBackup($this)->assertSuccessful();
+
+    expect($runner->commands[1])->toBe(sprintf(
+        "bash -c 'set -o pipefail; gzip -cd \"%s\" | tail -n 1'",
+        dumpPathFrom($runner->commands[0]),
+    ));
+});
+
+it('names an uncompressed backup with the .sql extension', function (): void {
+    config()->set('database-backup.storage.compress', false);
+    fakeDumps(new FakeDumpService);
+
+    runBackup($this)->assertSuccessful();
+
+    expect(File::files(runDir())[0]->getFilename())->toMatch('/^testing_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.sql$/');
+});
+
+it('redirects the dump to a plain file when compression is off', function (): void {
+    config()->set('database-backup.storage.compress', false);
+    $runner = new FakeDumpService;
+    fakeDumps($runner);
+
+    runBackup($this)->assertSuccessful();
+
+    expect($runner->commands)->toHaveCount(1)
+        ->and($runner->commands[0])
+        ->toStartWith('mysqldump --defaults-extra-file="')
+        ->toEndWith('shop > "'.dumpPathFrom($runner->commands[0]).'"')
+        ->not->toContain('gzip')
+        ->not->toContain('bash');
+});
+
+it('does not need gzip when compression is off', function (): void {
+    config()->set('database-backup.storage.compress', false);
+    fakeBinaries([]);
+    fakeDumps(new FakeDumpService);
+
+    runBackup($this)->assertSuccessful();
+});
+
+it('fails before dumping when gzip is not installed', function (): void {
+    fakeBinaries(['bash']);
+    $runner = new FakeDumpService;
+    fakeDumps($runner);
+
+    runBackup($this)->expectsOutputToContain('Binary [gzip] was not found')->assertFailed();
+
+    Event::assertDispatched(BackupFailed::class);
+    expect($runner->commands)->toBe([])
+        ->and(File::files(runDir()))->toBe([]);
+});
+
+it('fails before dumping when bash is not installed', function (): void {
+    fakeBinaries(['gzip']);
+    $runner = new FakeDumpService;
+    fakeDumps($runner);
+
+    runBackup($this)->expectsOutputToContain('Binary [bash] was not found')->assertFailed();
+
+    Event::assertDispatched(BackupFailed::class);
+    expect($runner->commands)->toBe([]);
+});
+
+it('fails and removes an empty dump', function (bool $compresses): void {
+    config()->set('database-backup.storage.compress', $compresses);
+    $runner = new FakeDumpService(dumpContents: '');
+    fakeDumps($runner);
+
+    runBackup($this)->expectsOutputToContain('missing or empty')->assertFailed();
+
+    Event::assertDispatched(BackupFailed::class);
+    Event::assertNotDispatched(BackupCreated::class);
+    expect(File::exists(dumpPathFrom($runner->commands[0])))->toBeFalse();
+})->with(['compressed' => true, 'uncompressed' => false]);
+
+it('fails and removes a dump without the completion marker', function (bool $compresses): void {
+    config()->set('database-backup.storage.compress', $compresses);
+    $runner = new FakeDumpService(dumpContents: "CREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1),(2");
+    fakeDumps($runner);
+
+    runBackup($this)->expectsOutputToContain('-- Dump completed')->assertFailed();
+
+    Event::assertDispatched(BackupFailed::class);
+    Event::assertNotDispatched(BackupCreated::class);
+    expect(File::exists(dumpPathFrom($runner->commands[0])))->toBeFalse();
+})->with(['compressed' => true, 'uncompressed' => false]);
+
+it('fails and removes a compressed dump gzip cannot read', function (): void {
+    $runner = new FakeDumpService(decompressCode: 1);
+    fakeDumps($runner);
+
+    runBackup($this)->expectsOutputToContain('incomplete or corrupt')->assertFailed();
+
+    Event::assertDispatched(BackupFailed::class);
+    expect(File::exists(dumpPathFrom($runner->commands[0])))->toBeFalse();
+});
+
+it('does not upload an incomplete dump to Google Drive', function (): void {
+    fakeDumps(new FakeDumpService(dumpContents: 'CREATE TABLE `orders`'));
+    config()->set('database-backup.storage.disk', 'google');
+    config()->set('filesystems.disks.google', [
+        'driver' => 'google',
+        'client_id' => 'cid',
+        'client_secret' => 'secret',
+        'refresh_token' => 'refresh',
+        'folder_id' => 'folder-123',
+    ]);
+    Http::fake();
+
+    runBackup($this)->assertFailed();
+
+    Http::assertNothingSent();
+});
+
+it('finds the completion marker at the end of a large uncompressed dump', function (): void {
+    config()->set('database-backup.storage.compress', false);
+    fakeDumps(new FakeDumpService(dumpContents: str_repeat("INSERT INTO `orders` VALUES (1);\n", 500)."-- Dump completed on 2026-11-30 10:00:00\n"));
+
+    runBackup($this)->assertSuccessful();
+});
+
+it('fails when the completion marker is not on the last line', function (): void {
+    config()->set('database-backup.storage.compress', false);
+    fakeDumps(new FakeDumpService(dumpContents: "-- Dump completed on 2026-11-30 10:00:00\nINSERT INTO `orders` VALUES (1);\n"));
+
+    runBackup($this)->assertFailed();
 });

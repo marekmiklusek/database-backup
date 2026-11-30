@@ -20,6 +20,10 @@ final readonly class ConfigService
 
     private const string MYSQL_BINARY = 'mysqldump';
 
+    private const string GZIP_BINARY = 'gzip';
+
+    private const string BASH_BINARY = 'bash';
+
     private LocatesBinaries $binaries;
 
     public function __construct(?LocatesBinaries $binaries = null)
@@ -121,6 +125,21 @@ final readonly class ConfigService
         return $this->dumpClient() === self::MARIADB
             ? self::MARIADB_BINARY
             : self::MYSQL_BINARY;
+    }
+
+    public function compresses(): bool
+    {
+        return (bool) config(DatabaseBackupServiceProvider::CONFIG_NAME.'.storage.compress', true);
+    }
+
+    public function gzipBinary(): string
+    {
+        return $this->requireCompressionBinary(self::GZIP_BINARY);
+    }
+
+    public function bashBinary(): string
+    {
+        return $this->requireCompressionBinary(self::BASH_BINARY);
     }
 
     public function storage(string $key): string|int|bool
@@ -236,6 +255,18 @@ final readonly class ConfigService
 
         /** @var array<string, mixed> $connection */
         return $connection;
+    }
+
+    private function requireCompressionBinary(string $binary): string
+    {
+        if (! $this->binaries->exists($binary)) {
+            throw new Exception(
+                "Binary [{$binary}] was not found on the PATH, but compression needs it. Install it or set storage.compress to false in the ".
+                DatabaseBackupServiceProvider::CONFIG_NAME.' config.'
+            );
+        }
+
+        return $binary;
     }
 
     private function packageString(string $key): string

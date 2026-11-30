@@ -20,8 +20,24 @@ php artisan config:clear
 
 Projects that never published the config need no action.
 
+Backups are now gzip-compressed by default and named `.sql.gz`, which needs
+`gzip` and `bash` on the server's `PATH`. Set `storage.compress` to `false` to
+keep writing plain `.sql` files. A published config without the key
+compresses too.
+
 ### Fixed
 
+- Empty and truncated dumps no longer pass as successful backups. After the
+  dump client exits, the file must exist, be non-empty and end with the
+  `-- Dump completed` line. Otherwise it is deleted and `BackupFailed` fires.
+  Previously only the exit code was checked, so a 0 KB file could be reported
+  as a successful backup and uploaded.
+- Drive cleanup only deletes the package's own backups, files named
+  `{prefix}_{date}.sql` or `{prefix}_{date}.sql.gz`, the same rule as the local
+  cleanup. It used to delete every file in the Drive folder older than the
+  retention window.
+- Drive uploads are sent as `application/gzip` for `.sql.gz` and
+  `application/sql` for `.sql`, instead of `application/zip` for everything.
 - A database password containing `#` no longer breaks every backup. The
   credentials file wrote values unquoted, and MySQL and MariaDB read `#` in an
   option file as the start of a comment, so the password was cut short and the
@@ -58,6 +74,13 @@ Projects that never published the config need no action.
 
 ### Added
 
+- `storage.compress` config key, `true` by default. The dump is streamed
+  through `gzip` under `bash -c 'set -o pipefail; ...'`, so no uncompressed copy
+  is written to the disk and a failing dump client still fails the backup.
+  Without `gzip` or `bash` on the `PATH` the backup fails with an error naming
+  the missing binary.
+- Cleanup deletes `.sql.gz` backups alongside the older `.sql` ones, on the
+  local disk and on Drive.
 - `LocatesBinaries` contract with a `BinaryService` implementation, so `PATH`
   lookups can be faked in tests.
 - `FakeDumpService` writes the empty file a failing shell redirect leaves, so

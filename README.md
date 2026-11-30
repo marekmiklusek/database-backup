@@ -65,6 +65,7 @@ Backups are stored locally by default using the `local` disk.
     'disk' => 'local',              // 'local' or your Google Drive disk name
     'google_disk' => 'google',      // which filesystems disk holds the Drive credentials
     'use_both_disks' => false,      // keep a local copy and upload to Drive
+    'compress' => true,             // stream the dump through gzip into a .sql.gz file
     'directory' => 'database-backups',
     'filename' => [
         'prefix' => env('DB_DATABASE', 'laravel'),
@@ -77,9 +78,54 @@ With `use_both_disks` set to `true`, each backup is written locally **and**
 uploaded to Drive. With it `false`, the backup goes to whichever disk `disk`
 names, and a Drive upload removes the local copy afterwards.
 
-Backups are named `{prefix}_{date}.sql`, for example `shop_2026-08-25_14-30-00.sql`.
-Cleanup only ever deletes files matching that pattern, so anything else you keep
-in the directory is left alone.
+Backups are named `{prefix}_{date}.sql.gz`, for example `shop_2026-08-25_14-30-00.sql.gz`,
+or `{prefix}_{date}.sql` with compression turned off. Cleanup deletes files matching
+either pattern, so plain `.sql` backups from before compression age out on the same
+schedule, and anything else you keep in the directory or the Drive folder is left
+alone.
+
+### Compression
+
+With `compress` set to `true` (the default) the dump is piped straight into
+`gzip`, so an uncompressed copy never touches the disk:
+
+```bash
+bash -c 'set -o pipefail; mysqldump --defaults-extra-file="..." shop | gzip > "shop_....sql.gz"'
+```
+
+SQL dumps usually shrink to a fraction of their size. `pipefail` makes the run
+fail when the dump client fails, instead of reporting the exit code of `gzip`.
+
+Compression needs `gzip` and `bash` on the `PATH`. When either is missing the
+backup fails with an error naming the binary and fires `BackupFailed`. Set
+`compress` to `false` to write plain `.sql` files without them.
+
+A published config without the `compress` key compresses too.
+
+### Dump Validation
+
+A dump only counts as a backup when it is complete. After the dump client
+exits, the package checks that the file exists, is not empty, and that its
+last line starts with `-- Dump completed`, which `mysqldump` and `mariadb-dump`
+write only after the whole database is out. Compressed dumps are read through
+`gzip -cd | tail -n 1`, so a truncated or corrupt archive fails the check too.
+
+When the check fails, the file is deleted, nothing is uploaded and
+`BackupFailed` fires, the same as when the dump client exits with an error.
+Dumps made with `--skip-comments` or `--compact` carry no such line, so the
+package does not support them.
+
+### Restoring a Backup
+
+```bash
+# compressed
+gunzip < shop_2026-08-25_14-30-00.sql.gz | mysql -u root -p shop
+
+# uncompressed
+mysql -u root -p shop < shop_2026-08-25_14-30-00.sql
+```
+
+On MariaDB use `mariadb` in place of `mysql`.
 
 ## Usage
 
